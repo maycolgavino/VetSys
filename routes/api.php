@@ -3,19 +3,50 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\PetController;
 use App\Http\Controllers\ClinicalHistoryController;
 
-Route::post('/login', [AuthController::class, 'login']);
+// ─── Public routes ────────────────────────────────────────────────────────────
+Route::post('/login',    [AuthController::class, 'login']);
+Route::post('/register', [AuthController::class, 'register']);
 
+// Roles disponibles para el formulario de registro (público, no requiere auth)
+Route::get('/roles', [AuthController::class, 'availableRoles']);
+
+// ─── Authenticated routes ─────────────────────────────────────────────────────
 Route::middleware(['auth:sanctum'])->group(function () {
+
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    // Usuario autenticado con datos de rol
     Route::get('/user', function (Request $request) {
-        return $request->user();
+        $user = $request->user();
+        return response()->json([
+            'id'          => $user->id,
+            'name'        => $user->name,
+            'email'       => $user->email,
+            'role'        => $user->role,
+            'role_label'  => \App\Services\RoleService::ALL_ROLES[$user->role] ?? $user->role,
+            'permissions' => \App\Services\RoleService::ROLE_PERMISSIONS[$user->role] ?? [],
+        ]);
     });
 
-    Route::apiResource('clients', ClientController::class);
-    Route::apiResource('pets', PetController::class);
-    Route::apiResource('histories', ClinicalHistoryController::class);
+    // ── Admin only ────────────────────────────────────────────────────────────
+    Route::middleware(['role:admin'])->group(function () {
+        Route::get('/admin/users',                [AdminController::class, 'listUsers']);
+        Route::patch('/admin/users/{user}/role',  [AdminController::class, 'updateRole']);
+    });
+
+    // ── Admin + Vet + Receptionist ─────────────────────────────────────────────
+    Route::middleware(['role:admin,vet,receptionist'])->group(function () {
+        Route::apiResource('clients',   ClientController::class);
+        Route::apiResource('pets',      PetController::class);
+    });
+
+    // ── Admin + Vet (historial clínico) ────────────────────────────────────────
+    Route::middleware(['role:admin,vet'])->group(function () {
+        Route::apiResource('histories', ClinicalHistoryController::class);
+    });
 });
